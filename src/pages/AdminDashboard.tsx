@@ -205,65 +205,59 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
   const loadAdminData = async () => {
     setLoadingData(true);
     try {
-      const [custRes, cardsRes, subRes, rewRes, redRes, txRes] = await Promise.all([
-        supabase.from('customers').select('*').order('created_at', { ascending: false }),
-        supabase.from('loyalty_cards').select('*'),
-        supabase.from('purchase_submissions').select('*').order('created_at', { ascending: false }),
-        supabase.from('rewards').select('*').order('created_at', { ascending: false }),
-        supabase.from('reward_redemptions').select('*').order('redeemed_at', { ascending: false }),
-        supabase.from('stamp_transactions').select('*').order('created_at', { ascending: false }).limit(100),
-      ]);
+      const { data, error } = await supabase.rpc('get_admin_dashboard_data');
+      if (error || !data) {
+        console.error('Admin load error:', error);
+        return;
+      }
 
-      const custList = (custRes.data || []) as CustomerProfile[];
-      const cardList = (cardsRes.data || []) as LoyaltyCard[];
+      const custList = (data.customers || []) as CustomerProfile[];
+      const cardList = (data.loyalty_cards || []) as LoyaltyCard[];
+      const subList = (data.submissions || []) as any[];
+      const redList = (data.redemptions || []) as any[];
+      const txList = (data.transactions || []) as any[];
       const custMap = new Map(custList.map((c) => [c.id, c]));
 
-      const mergedCustomers: CustomerWithCard[] = custList.map((c) => ({
-        ...c,
-        loyalty_cards: cardList.find((lc) => lc.customer_id === c.id) || null,
-      }));
-      setCustomers(mergedCustomers);
+      setCustomers(
+        custList.map((c) => ({
+          ...c,
+          loyalty_cards: cardList.find((lc) => lc.customer_id === c.id) || null,
+        }))
+      );
 
-      if (subRes.data) {
-        const enrichedSubs = subRes.data.map((s: any) => {
+      setSubmissions(
+        subList.map((s) => {
           const c = custMap.get(s.customer_id);
           return {
             ...s,
             customers: c
-              ? {
-                  full_name: c.full_name,
-                  whatsapp_number: c.whatsapp_number,
-                  membership_id: c.membership_id,
-                }
+              ? { full_name: c.full_name, whatsapp_number: c.whatsapp_number, membership_id: c.membership_id }
               : undefined,
           };
-        });
-        setSubmissions(enrichedSubs as PurchaseSubmission[]);
-      }
+        })
+      );
 
-      if (rewRes.data) setRewards(rewRes.data as RewardItem[]);
+      setRewards((data.rewards || []) as RewardItem[]);
 
-      if (redRes.data) {
-        const enrichedReds = redRes.data.map((r: any) => {
+      setRedemptions(
+        redList.map((r) => {
           const c = custMap.get(r.customer_id);
           return {
             ...r,
             customers: c ? { full_name: c.full_name, whatsapp_number: c.whatsapp_number } : undefined,
           };
-        });
-        setRedemptions(enrichedReds as RewardRedemption[]);
-      }
+        })
+      );
 
-      if (txRes.data) {
-        const enrichedTx = txRes.data.map((t: any) => {
+      setTransactions(
+        txList.map((t) => {
           const c = custMap.get(t.customer_id);
           return {
             ...t,
             customers: c ? { full_name: c.full_name, membership_id: c.membership_id } : undefined,
           };
-        });
-        setTransactions(enrichedTx as StampTransaction[]);
-      }
+        })
+      );
     } finally {
       setLoadingData(false);
     }
@@ -307,53 +301,19 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
       return;
     }
 
-    await supabase
-      .from('purchase_submissions')
-      .update({
-        status: decision,
-        rejection_reason: decision === 'rejected' ? rejectionNote.trim() : null,
-        reviewed_by: sessionEmail,
-        reviewed_at: new Date().toISOString(),
-      })
-      .eq('id', sub.id);
-
-    if (decision === 'approved' && sub.status !== 'approved') {
-      const cust = customers.find((c) => c.id === sub.customer_id);
-      const card = cust ? getCard(cust) : null;
-      const prev = card?.current_stamps ?? 0;
-      const next = prev + 1;
-
-      await supabase
-        .from('loyalty_cards')
-        .update({
-          current_stamps: next,
-          lifetime_stamps: (card?.lifetime_stamps ?? 0) + 1,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('customer_id', sub.customer_id);
-
-      await supabase.from('stamp_transactions').insert({
-        customer_id: sub.customer_id,
-        submission_id: sub.id,
-        delta: 1,
-        previous_balance: prev,
-        new_balance: next,
-        transaction_type: 'purchase_admin_approve',
-        reason: `Admin approved ${sub.purchase_platform} submission`,
-        performed_by: sessionEmail,
-      });
-    }
-
-    await supabase.from('audit_logs').insert({
-      actor_email: sessionEmail,
-      action: `submission_${decision}`,
-      target_type: 'purchase_submissions',
-      target_id: sub.id,
-      details: { customer_id: sub.customer_id, reason: rejectionNote || null },
+    const { error } = await supabase.rpc('admin_review_submission', {
+      p_submission_id: sub.id,
+      p_decision: decision,
+      p_rejection_reason: decision === 'rejected' ? rejectionNote.trim() : null,
     });
 
+    if (error) {
+      alert('Gagal memproses: ' + error.message);
+      return;
+    }
+
     setSelectedSub(null);
-    showToast(`Submission marked as ${decision}.`);
+    showToast(`Submission marked as ${decision}!`);
     loadAdminData();
   };
 
@@ -364,33 +324,16 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
     const prev = card.current_stamps;
     const next = Math.max(0, prev + adjustDelta);
 
-    await supabase
-      .from('loyalty_cards')
-      .update({
-        current_stamps: next,
-        lifetime_stamps:
-          adjustDelta > 0 ? card.lifetime_stamps + adjustDelta : card.lifetime_stamps,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('customer_id', adjustTarget.id);
-
-    await supabase.from('stamp_transactions').insert({
-      customer_id: adjustTarget.id,
-      delta: next - prev,
-      previous_balance: prev,
-      new_balance: next,
-      transaction_type: 'manual_adjustment',
-      reason: adjustReason.trim() || 'Manual admin adjustment',
-      performed_by: sessionEmail,
+    const { error } = await supabase.rpc('admin_adjust_stamps', {
+      p_customer_id: adjustTarget.id,
+      p_delta: adjustDelta,
+      p_reason: adjustReason.trim() || 'Manual admin adjustment',
     });
 
-    await supabase.from('audit_logs').insert({
-      actor_email: sessionEmail,
-      action: 'manual_stamp_adjustment',
-      target_type: 'customers',
-      target_id: adjustTarget.id,
-      details: { previous: prev, next, reason: adjustReason },
-    });
+    if (error) {
+      alert('Gagal update stempel: ' + error.message);
+      return;
+    }
 
     setAdjustTarget(null);
     setAdjustReason('');
@@ -401,13 +344,13 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
   const handleToggleSuspend = async (cust: CustomerWithCard) => {
     if (!sessionEmail) return;
     const nextActive = !cust.is_active;
-    await supabase.from('customers').update({ is_active: nextActive }).eq('id', cust.id);
-    await supabase.from('audit_logs').insert({
-      actor_email: sessionEmail,
-      action: nextActive ? 'activate_member' : 'suspend_member',
-      target_type: 'customers',
-      target_id: cust.id,
+    const { error } = await supabase.rpc('admin_toggle_customer', {
+      p_customer_id: cust.id,
     });
+    if (error) {
+      alert('Gagal mengubah status: ' + error.message);
+      return;
+    }
     showToast(`${cust.full_name} is now ${nextActive ? 'active' : 'suspended'}.`);
     loadAdminData();
   };
@@ -416,27 +359,16 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
     if (!sessionEmail) return;
     setSavingSettings(true);
     try {
-      const { data, error } = await supabase
-        .from('app_settings')
-        .update({
-          ...draftSettings,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', 1)
-        .select('*')
-        .single();
-
+      const { data, error } = await supabase.rpc('admin_save_settings', {
+        p_settings: draftSettings,
+      });
       if (error) throw error;
       if (data) {
         onSettingsUpdated(data as AppSettings);
-        await supabase.from('audit_logs').insert({
-          actor_email: sessionEmail,
-          action: 'update_card_customization',
-          target_type: 'app_settings',
-          target_id: '1',
-        });
         showToast('Loyalty card appearance saved & live for all customers!');
       }
+    } catch (err: any) {
+      alert('Gagal menyimpan tampilan kartu: ' + err.message);
     } finally {
       setSavingSettings(false);
     }
@@ -895,9 +827,8 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
                         </span>
                       </div>
                       <p className="text-xs text-[#2C2324]/70">
-                        Purchase Date: <strong>{sub.purchase_date}</strong> • OCR Merchant:{' '}
-                        <strong>{sub.ocr_merchant || 'Unverified'}</strong>
-                        {sub.ocr_order_id ? ` • Order ID: ${sub.ocr_order_id}` : ''}
+                        Purchase Date: <strong>{sub.purchase_date}</strong> • Notes:{' '}
+                        <strong>{sub.notes || '—'}</strong>
                       </p>
                     </div>
 
