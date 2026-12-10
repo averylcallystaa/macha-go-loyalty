@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --macha-brown: #2C2324;
+    --macha-cream: #F2E4CA;
+    --macha-fresh: #8EAF68;
+    --macha-deep: #21472E;
+    --macha-sakura: #F9DCF2;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #F2E4CA;
+    color: #2C2324;
+  }
+
+  h1, h2, h3, .font-serif-editorial {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+  }
+}
+
+/* Subtle paper grain texture using lightweight CSS radial pattern */
+.paper-surface {
+  background-image: radial-gradient(rgba(44, 35, 36, 0.045) 1px, transparent 0);
+  background-size: 18px 18px;
+}
