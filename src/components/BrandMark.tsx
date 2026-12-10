@@ -6,14 +6,18 @@ const LOGO_URL =
 const MASCOT_STAMP_URL =
   'https://rolcpipnnsgfafnlwidr.supabase.co/storage/v1/object/public/brand-assets/stamp-mascot.png';
 
-export const MachaLogo: React.FC<{ className?: string; size?: number }> = ({
-  className = 'w-10 h-10',
-}) => {
+export const MachaLogo: React.FC<{
+  size?: number | string;
+  className?: string;
+  [key: string]: any;
+}> = ({ size = 36, className = '' }) => {
   const [err, setErr] = useState(false);
+  const px = typeof size === 'number' ? size : 36;
 
   if (!err) {
     return (
       <div
+        style={{ width: px, height: px }}
         className={`rounded-full overflow-hidden flex items-center justify-center bg-white/10 shrink-0 ${className}`}
       >
         <img
@@ -28,6 +32,7 @@ export const MachaLogo: React.FC<{ className?: string; size?: number }> = ({
 
   return (
     <div
+      style={{ width: px, height: px }}
       className={`rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0 ${className}`}
     >
       <svg
@@ -48,10 +53,14 @@ export const MachaLogo: React.FC<{ className?: string; size?: number }> = ({
 };
 
 export const StampMotifIcon: React.FC<{
+  icon?: string;
   motif?: string;
+  size?: number | string;
   className?: string;
-}> = ({ className = 'w-6 h-6' }) => {
+  [key: string]: any;
+}> = ({ size = 24, className = '' }) => {
   const [err, setErr] = useState(false);
+  const px = typeof size === 'number' ? size : 24;
 
   if (!err) {
     return (
@@ -59,7 +68,8 @@ export const StampMotifIcon: React.FC<{
         src={MASCOT_STAMP_URL}
         alt="macha.go mascot stamp"
         onError={() => setErr(true)}
-        className={`w-full h-full object-contain p-0.5 ${className}`}
+        style={{ width: px, height: px }}
+        className={`object-contain ${className}`}
       />
     );
   }
@@ -70,6 +80,7 @@ export const StampMotifIcon: React.FC<{
       fill="none"
       stroke="currentColor"
       strokeWidth="1.9"
+      style={{ width: px, height: px }}
       className={className}
     >
       <path d="M9 3h6v3H9z" />
