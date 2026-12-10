@@ -455,8 +455,7 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
         new Date(c.created_at).toISOString().split('T')[0],
       ].join(',');
     });
-    const csv = [headers.join(','), ...rows].join('
-');
+const csv = [headers.join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
