@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 interface BrandMarkProps {
   logoUrl?: string | null;
@@ -6,22 +6,29 @@ interface BrandMarkProps {
   className?: string;
 }
 
+const SUPABASE_LOGO_URL =
+  'https://rolcpipnnsgfafnlwidr.supabase.co/storage/v1/object/public/brand-assets/logo.png';
+
 export const BrandMark: React.FC<BrandMarkProps> = ({
   logoUrl,
   size = 'md',
   className = '',
 }) => {
+  const [imgError, setImgError] = useState(false);
+  const finalUrl = logoUrl || SUPABASE_LOGO_URL;
+
   const dimensions =
     size === 'sm' ? 'w-8 h-8' : size === 'lg' ? 'w-14 h-14' : 'w-10 h-10';
 
-  if (logoUrl) {
+  if (finalUrl && !imgError) {
     return (
       <div
         className={`${dimensions} rounded-full overflow-hidden flex items-center justify-center bg-white/10 shrink-0 ${className}`}
       >
         <img
-          src={logoUrl}
+          src={finalUrl}
           alt="macha.go logo"
+          onError={() => setImgError(true)}
           className="w-full h-full object-cover"
         />
       </div>
