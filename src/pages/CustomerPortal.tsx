@@ -39,14 +39,12 @@ export function CustomerPortal({ settings }: Props) {
   const [step, setStep] = useState<ViewStep>('landing');
   const [tab, setTab] = useState<DashboardTab>('card');
 
-  // Session held strictly in React state (never storing secrets/PINs in localStorage)
   const [customer, setCustomer] = useState<CustomerProfile | null>(null);
   const [card, setCard] = useState<LoyaltyCard | null>(null);
   const [submissions, setSubmissions] = useState<PurchaseSubmission[]>([]);
   const [redemptions, setRedemptions] = useState<RewardRedemption[]>([]);
   const [sessionPin, setSessionPin] = useState<string>('');
 
-  // Form states
   const [fullName, setFullName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
@@ -56,7 +54,6 @@ export function CustomerPortal({ settings }: Props) {
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [justStamped, setJustStamped] = useState(false);
 
-  // Purchase submission form
   const [platform, setPlatform] = useState('In-Store / Walk-in');
   const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
@@ -78,24 +75,20 @@ export function CustomerPortal({ settings }: Props) {
       return;
     }
     if (!isSupabaseConfigured) {
-      setErrorMsg('Backend connection is not configured yet. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      setErrorMsg('Backend connection is not configured yet.');
       return;
     }
 
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke('customer-portal', {
-        body: {
-          action: 'register',
-          full_name: fullName.trim(),
-          whatsapp_number: normalized,
-          email: email.trim() || null,
-          pin,
-        },
+      const { data, error } = await supabase.rpc('register_loyalty_member', {
+        p_full_name: fullName.trim(),
+        p_whatsapp: normalized,
+        p_pin: pin,
+        p_email: email.trim() || null,
       });
-      if (error || data?.error) {
-        throw new Error(data?.error || error?.message || 'Registration failed.');
-      }
+      if (error) throw new Error(error.message);
+
       setCustomer(data.customer);
       setCard(data.card);
       setSubmissions([]);
@@ -105,7 +98,7 @@ export function CustomerPortal({ settings }: Props) {
       setStep('dashboard');
       setTab('card');
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(err.message || 'Registration failed.');
     } finally {
       setLoading(false);
     }
@@ -126,16 +119,12 @@ export function CustomerPortal({ settings }: Props) {
 
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke('customer-portal', {
-        body: {
-          action: 'login',
-          whatsapp_number: normalized,
-          pin,
-        },
+      const { data, error } = await supabase.rpc('login_loyalty_member', {
+        p_whatsapp: normalized,
+        p_pin: pin,
       });
-      if (error || data?.error) {
-        throw new Error(data?.error || error?.message || 'Could not retrieve card.');
-      }
+      if (error) throw new Error(error.message);
+
       setCustomer(data.customer);
       setCard(data.card);
       setSubmissions(data.submissions || []);
@@ -144,7 +133,7 @@ export function CustomerPortal({ settings }: Props) {
       setStep('dashboard');
       setTab('card');
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(err.message || 'Could not retrieve card.');
     } finally {
       setLoading(false);
     }
@@ -152,14 +141,11 @@ export function CustomerPortal({ settings }: Props) {
 
   const refreshMemberData = async () => {
     if (!customer || !sessionPin) return;
-    const { data } = await supabase.functions.invoke('customer-portal', {
-      body: {
-        action: 'login',
-        whatsapp_number: customer.whatsapp_number,
-        pin: sessionPin,
-      },
+    const { data, error } = await supabase.rpc('login_loyalty_member', {
+      p_whatsapp: customer.whatsapp_number,
+      p_pin: sessionPin,
     });
-    if (data && !data.error) {
+    if (!error && data) {
       setCard(data.card);
       setSubmissions(data.submissions || []);
       setRedemptions(data.redemptions || []);
@@ -187,7 +173,7 @@ export function CustomerPortal({ settings }: Props) {
 
   const handleSubmitPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customer || !evidenceFile || !evidencePreview) {
+    if (!customer || !evidenceFile) {
       setErrorMsg('Please attach a photo or screenshot of your macha.go purchase.');
       return;
     }
@@ -195,36 +181,36 @@ export function CustomerPortal({ settings }: Props) {
     setBannerMsg(null);
     setSubmittingEvidence(true);
     try {
-      const { data, error } = await supabase.functions.invoke('verify-purchase', {
-        body: {
-          whatsapp_number: customer.whatsapp_number,
-          pin: sessionPin,
-          purchase_platform: platform,
-          purchase_date: purchaseDate,
-          notes,
-          image_base64: evidencePreview,
-          mime_type: evidenceFile.type,
-        },
+      const ext = evidenceFile.name.split('.').pop() || 'jpg';
+      const filePath = `${customer.membership_id}-${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('purchase-evidence')
+        .upload(filePath, evidenceFile);
+      if (uploadError) throw new Error(uploadError.message);
+
+      const { data: pubData } = supabase.storage
+        .from('purchase-evidence')
+        .getPublicUrl(filePath);
+
+      const { data, error } = await supabase.rpc('submit_loyalty_purchase', {
+        p_whatsapp: customer.whatsapp_number,
+        p_pin: sessionPin,
+        p_platform: platform,
+        p_purchase_date: purchaseDate,
+        p_notes: notes,
+        p_evidence_url: pubData.publicUrl,
       });
-      if (error || data?.error) {
-        throw new Error(data?.error || error?.message || 'Verification failed.');
-      }
+      if (error) throw new Error(error.message);
 
       setBannerMsg(data.message);
       setEvidenceFile(null);
       setEvidencePreview(null);
       setNotes('');
       await refreshMemberData();
-
-      if (data.awarded) {
-        setJustStamped(true);
-        setTab('card');
-        setTimeout(() => setJustStamped(false), 2600);
-      } else {
-        setTab('history');
-      }
+      setTab('history');
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(err.message || 'Submission failed.');
     } finally {
       setSubmittingEvidence(false);
     }
@@ -235,21 +221,17 @@ export function CustomerPortal({ settings }: Props) {
     setRedeeming(true);
     setErrorMsg(null);
     try {
-      const { data, error } = await supabase.functions.invoke('customer-portal', {
-        body: {
-          action: 'redeem',
-          whatsapp_number: customer.whatsapp_number,
-          pin: sessionPin,
-        },
+      const { data, error } = await supabase.rpc('redeem_loyalty_reward', {
+        p_whatsapp: customer.whatsapp_number,
+        p_pin: sessionPin,
       });
-      if (error || data?.error) {
-        throw new Error(data?.error || error?.message || 'Redemption failed.');
-      }
+      if (error) throw new Error(error.message);
+
       setBannerMsg(`Reward redeemed! Your single-use code is ${data.redemption.redemption_code}`);
       await refreshMemberData();
       setTab('rewards');
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(err.message || 'Redemption failed.');
     } finally {
       setRedeeming(false);
     }
@@ -270,7 +252,6 @@ export function CustomerPortal({ settings }: Props) {
       style={{ backgroundColor: settings.bg_color || '#F2E4CA', color: settings.primary_text_color || '#2C2324' }}
       className="min-h-screen flex flex-col justify-between relative overflow-x-hidden"
     >
-      {/* Subtle floating matcha leaf accents */}
       {!prefersReducedMotion && (
         <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
           <motion.div
@@ -286,7 +267,6 @@ export function CustomerPortal({ settings }: Props) {
         </div>
       )}
 
-      {/* Top Navigation Bar */}
       <header className="relative z-10 max-w-lg w-full mx-auto px-5 pt-6 pb-2 flex items-center justify-between">
         <button
           onClick={() => {
@@ -315,10 +295,8 @@ export function CustomerPortal({ settings }: Props) {
         )}
       </header>
 
-      {/* Main Container */}
       <main className="relative z-10 flex-1 max-w-lg w-full mx-auto px-5 py-6 flex flex-col justify-center">
         <AnimatePresence mode="wait">
-          {/* ==================== 1. LANDING PAGE ==================== */}
           {step === 'landing' && (
             <motion.div
               key="landing"
@@ -352,7 +330,6 @@ export function CustomerPortal({ settings }: Props) {
                 </p>
               </div>
 
-              {/* Preview Card Teaser */}
               <div className="rounded-3xl bg-[#21472E] text-[#F2E4CA] p-5 text-left shadow-lg border border-[#F2E4CA]/15">
                 <div className="flex items-center justify-between">
                   <div>
@@ -401,7 +378,6 @@ export function CustomerPortal({ settings }: Props) {
             </motion.div>
           )}
 
-          {/* ==================== 2. CUSTOMER REGISTRATION ==================== */}
           {step === 'register' && (
             <motion.div
               key="register"
@@ -514,7 +490,6 @@ export function CustomerPortal({ settings }: Props) {
             </motion.div>
           )}
 
-          {/* ==================== 3. EXISTING MEMBER LOOKUP ==================== */}
           {step === 'login' && (
             <motion.div
               key="login"
@@ -593,7 +568,6 @@ export function CustomerPortal({ settings }: Props) {
             </motion.div>
           )}
 
-          {/* ==================== 4. CUSTOMER LOYALTY DASHBOARD ==================== */}
           {step === 'dashboard' && customer && card && (
             <motion.div
               key="dashboard"
@@ -601,7 +575,6 @@ export function CustomerPortal({ settings }: Props) {
               animate={{ opacity: 1, y: 0 }}
               className="space-y-5"
             >
-              {/* Notification Toast Banner */}
               <AnimatePresence>
                 {bannerMsg && (
                   <motion.div
@@ -631,7 +604,6 @@ export function CustomerPortal({ settings }: Props) {
                 </div>
               )}
 
-              {/* Navigation Pills */}
               <div className="grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-white/70 border border-[#2C2324]/10">
                 {[
                   { id: 'card', label: 'My Card' },
@@ -656,7 +628,6 @@ export function CustomerPortal({ settings }: Props) {
                 ))}
               </div>
 
-              {/* TAB A: DIGITAL LOYALTY CARD */}
               {tab === 'card' && (
                 <div className="space-y-4">
                   <DigitalLoyaltyCard
@@ -680,7 +651,6 @@ export function CustomerPortal({ settings }: Props) {
                 </div>
               )}
 
-              {/* TAB B: PURCHASE SUBMISSION & OCR VERIFICATION */}
               {tab === 'submit' && (
                 <div className="bg-white/85 backdrop-blur-md rounded-[28px] p-6 border border-[#2C2324]/10 shadow-sm">
                   <h3 className="font-serif-editorial text-2xl font-bold text-[#2C2324]">
@@ -767,7 +737,7 @@ export function CustomerPortal({ settings }: Props) {
                               Tap to take photo or choose receipt screenshot
                             </span>
                             <span className="text-[11px] text-[#2C2324]/55 mt-0.5">
-                              AI OCR verifies merchant name, date, and order ID automatically
+                              Attach receipt, delivery screenshot, or cup photo
                             </span>
                           </>
                         )}
@@ -801,12 +771,12 @@ export function CustomerPortal({ settings }: Props) {
                       {submittingEvidence ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          Analyzing Receipt & Checking Duplicates...
+                          Uploading Proof...
                         </>
                       ) : (
                         <>
                           <ShieldCheck className="w-4 h-4 text-[#8EAF68]" />
-                          Submit & Verify Purchase
+                          Submit Purchase Proof
                         </>
                       )}
                     </button>
@@ -814,7 +784,6 @@ export function CustomerPortal({ settings }: Props) {
                 </div>
               )}
 
-              {/* TAB C: PURCHASE HISTORY */}
               {tab === 'history' && (
                 <div className="bg-white/85 backdrop-blur-md rounded-[28px] p-6 border border-[#2C2324]/10 shadow-sm space-y-4">
                   <div className="flex items-center justify-between">
@@ -886,7 +855,6 @@ export function CustomerPortal({ settings }: Props) {
                 </div>
               )}
 
-              {/* TAB D: REDEEMED REWARD VOUCHERS */}
               {tab === 'rewards' && (
                 <div className="bg-white/85 backdrop-blur-md rounded-[28px] p-6 border border-[#2C2324]/10 shadow-sm space-y-4">
                   <div className="flex items-center justify-between">
