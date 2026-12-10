@@ -1,34 +1,25 @@
 import React, { useState } from 'react';
 
-interface BrandMarkProps {
-  logoUrl?: string | null;
-  size?: 'sm' | 'md' | 'lg';
-  className?: string;
-}
-
-const SUPABASE_LOGO_URL =
+const LOGO_URL =
   'https://rolcpipnnsgfafnlwidr.supabase.co/storage/v1/object/public/brand-assets/logo.png';
 
-export const BrandMark: React.FC<BrandMarkProps> = ({
-  logoUrl,
-  size = 'md',
-  className = '',
+const MASCOT_STAMP_URL =
+  'https://rolcpipnnsgfafnlwidr.supabase.co/storage/v1/object/public/brand-assets/stamp-mascot.png';
+
+export const MachaLogo: React.FC<{ className?: string; size?: number }> = ({
+  className = 'w-10 h-10',
 }) => {
-  const [imgError, setImgError] = useState(false);
-  const finalUrl = logoUrl || SUPABASE_LOGO_URL;
+  const [err, setErr] = useState(false);
 
-  const dimensions =
-    size === 'sm' ? 'w-8 h-8' : size === 'lg' ? 'w-14 h-14' : 'w-10 h-10';
-
-  if (finalUrl && !imgError) {
+  if (!err) {
     return (
       <div
-        className={`${dimensions} rounded-full overflow-hidden flex items-center justify-center bg-white/10 shrink-0 ${className}`}
+        className={`rounded-full overflow-hidden flex items-center justify-center bg-white/10 shrink-0 ${className}`}
       >
         <img
-          src={finalUrl}
+          src={LOGO_URL}
           alt="macha.go logo"
-          onError={() => setImgError(true)}
+          onError={() => setErr(true)}
           className="w-full h-full object-cover"
         />
       </div>
@@ -37,7 +28,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
 
   return (
     <div
-      className={`${dimensions} rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0 ${className}`}
+      className={`rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0 ${className}`}
     >
       <svg
         viewBox="0 0 24 24"
@@ -55,3 +46,37 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
     </div>
   );
 };
+
+export const StampMotifIcon: React.FC<{
+  motif?: string;
+  className?: string;
+}> = ({ className = 'w-6 h-6' }) => {
+  const [err, setErr] = useState(false);
+
+  if (!err) {
+    return (
+      <img
+        src={MASCOT_STAMP_URL}
+        alt="macha.go mascot stamp"
+        onError={() => setErr(true)}
+        className={`w-full h-full object-contain p-0.5 ${className}`}
+      />
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      className={className}
+    >
+      <path d="M9 3h6v3H9z" />
+      <path d="M9 6c-2.5 2.5-3.5 6-3 10.5 0 1.4 1.1 2.5 2.5 2.5h7c1.4 0 2.5-1.1 2.5-2.5.5-4.5-.5-8-3-10.5" />
+      <path d="M10.5 6v13M13.5 6v13M8 10c-.5 2.5-.5 5.5 0 9M16 10c.5 2.5.5 5.5 0 9" />
+    </svg>
+  );
+};
+
+export const BrandMark = MachaLogo;
