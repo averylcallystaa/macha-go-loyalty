@@ -7,7 +7,6 @@ import {
   Palette,
   Gift,
   BarChart3,
-  ShieldAlert,
   LogOut,
   CheckCircle2,
   XCircle,
@@ -71,7 +70,6 @@ const BRAND_PRESETS = [
 export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
   const prefersReducedMotion = useReducedMotion();
 
-  // Supabase Auth state
   const [sessionEmail, setSessionEmail] = useState<string | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [loginEmail, setLoginEmail] = useState(AUTHORIZED_ADMIN_EMAIL);
@@ -80,7 +78,6 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Dashboard navigation & data
   const [section, setSection] = useState<AdminSection>('overview');
   const [customers, setCustomers] = useState<CustomerWithCard[]>([]);
   const [submissions, setSubmissions] = useState<PurchaseSubmission[]>([]);
@@ -90,26 +87,21 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
   const [loadingData, setLoadingData] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [progressFilter, setProgressFilter] = useState<'all' | 'close' | 'eligible'>('all');
   const [submissionFilter, setSubmissionFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
 
-  // Lightbox / Evidence Modal
   const [selectedSub, setSelectedSub] = useState<PurchaseSubmission | null>(null);
   const [signedEvidenceUrl, setSignedEvidenceUrl] = useState<string | null>(null);
   const [rejectionNote, setRejectionNote] = useState('');
 
-  // Manual Stamp Adjustment Modal
   const [adjustTarget, setAdjustTarget] = useState<CustomerWithCard | null>(null);
   const [adjustDelta, setAdjustDelta] = useState<number>(1);
   const [adjustReason, setAdjustReason] = useState('');
 
-  // Live Card Customizer Draft
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // New Reward Form
   const [newRewardName, setNewRewardName] = useState('');
   const [newRewardDesc, setNewRewardDesc] = useState('');
   const [newRewardStamps, setNewRewardStamps] = useState(10);
@@ -118,7 +110,6 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
     setDraftSettings(settings);
   }, [settings]);
 
-  // Check active Supabase session and enforce authorized admin email
   useEffect(() => {
     if (!isSupabaseConfigured) {
       setAuthChecking(false);
@@ -214,32 +205,65 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
   const loadAdminData = async () => {
     setLoadingData(true);
     try {
-      const [custRes, subRes, rewRes, redRes, txRes] = await Promise.all([
-        supabase
-          .from('customers')
-          .select('*, loyalty_cards(*)')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('purchase_submissions')
-          .select('*, customers(full_name, whatsapp_number, membership_id)')
-          .order('created_at', { ascending: false }),
+      const [custRes, cardsRes, subRes, rewRes, redRes, txRes] = await Promise.all([
+        supabase.from('customers').select('*').order('created_at', { ascending: false }),
+        supabase.from('loyalty_cards').select('*'),
+        supabase.from('purchase_submissions').select('*').order('created_at', { ascending: false }),
         supabase.from('rewards').select('*').order('created_at', { ascending: false }),
-        supabase
-          .from('reward_redemptions')
-          .select('*, customers(full_name, whatsapp_number)')
-          .order('redeemed_at', { ascending: false }),
-        supabase
-          .from('stamp_transactions')
-          .select('*, customers(full_name, membership_id)')
-          .order('created_at', { ascending: false })
-          .limit(100),
+        supabase.from('reward_redemptions').select('*').order('redeemed_at', { ascending: false }),
+        supabase.from('stamp_transactions').select('*').order('created_at', { ascending: false }).limit(100),
       ]);
 
-      if (custRes.data) setCustomers(custRes.data as CustomerWithCard[]);
-      if (subRes.data) setSubmissions(subRes.data as PurchaseSubmission[]);
+      const custList = (custRes.data || []) as CustomerProfile[];
+      const cardList = (cardsRes.data || []) as LoyaltyCard[];
+      const custMap = new Map(custList.map((c) => [c.id, c]));
+
+      const mergedCustomers: CustomerWithCard[] = custList.map((c) => ({
+        ...c,
+        loyalty_cards: cardList.find((lc) => lc.customer_id === c.id) || null,
+      }));
+      setCustomers(mergedCustomers);
+
+      if (subRes.data) {
+        const enrichedSubs = subRes.data.map((s: any) => {
+          const c = custMap.get(s.customer_id);
+          return {
+            ...s,
+            customers: c
+              ? {
+                  full_name: c.full_name,
+                  whatsapp_number: c.whatsapp_number,
+                  membership_id: c.membership_id,
+                }
+              : undefined,
+          };
+        });
+        setSubmissions(enrichedSubs as PurchaseSubmission[]);
+      }
+
       if (rewRes.data) setRewards(rewRes.data as RewardItem[]);
-      if (redRes.data) setRedemptions(redRes.data as RewardRedemption[]);
-      if (txRes.data) setTransactions(txRes.data as StampTransaction[]);
+
+      if (redRes.data) {
+        const enrichedReds = redRes.data.map((r: any) => {
+          const c = custMap.get(r.customer_id);
+          return {
+            ...r,
+            customers: c ? { full_name: c.full_name, whatsapp_number: c.whatsapp_number } : undefined,
+          };
+        });
+        setRedemptions(enrichedReds as RewardRedemption[]);
+      }
+
+      if (txRes.data) {
+        const enrichedTx = txRes.data.map((t: any) => {
+          const c = custMap.get(t.customer_id);
+          return {
+            ...t,
+            customers: c ? { full_name: c.full_name, membership_id: c.membership_id } : undefined,
+          };
+        });
+        setTransactions(enrichedTx as StampTransaction[]);
+      }
     } finally {
       setLoadingData(false);
     }
@@ -263,10 +287,17 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
     setSelectedSub(sub);
     setRejectionNote('');
     setSignedEvidenceUrl(null);
-    const { data } = await supabase.storage
-      .from('purchase-evidence')
-      .createSignedUrl(sub.evidence_path, 3600);
-    if (data?.signedUrl) setSignedEvidenceUrl(data.signedUrl);
+    const rawUrl = (sub as any).evidence_image_url || sub.evidence_path;
+    if (rawUrl && rawUrl.startsWith('http')) {
+      setSignedEvidenceUrl(rawUrl);
+      return;
+    }
+    if (sub.evidence_path) {
+      const { data } = await supabase.storage
+        .from('purchase-evidence')
+        .createSignedUrl(sub.evidence_path, 3600);
+      if (data?.signedUrl) setSignedEvidenceUrl(data.signedUrl);
+    }
   };
 
   const handleReviewSubmission = async (sub: PurchaseSubmission, decision: 'approved' | 'rejected') => {
@@ -455,7 +486,7 @@ export function AdminDashboard({ settings, onSettingsUpdated }: Props) {
         new Date(c.created_at).toISOString().split('T')[0],
       ].join(',');
     });
-const csv = [headers.join(','), ...rows].join('\n');
+    const csv = [headers.join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -465,7 +496,6 @@ const csv = [headers.join(','), ...rows].join('\n');
     URL.revokeObjectURL(url);
   };
 
-  // Derived Metrics
   const target = settings.stamp_target || 10;
   const pendingCount = submissions.filter((s) => s.status === 'pending').length;
   const approvedCount = submissions.filter((s) => s.status === 'approved').length;
@@ -499,7 +529,6 @@ const csv = [headers.join(','), ...rows].join('\n');
     });
   }, [customers, searchQuery, progressFilter, target]);
 
-  // ==================== ADMIN LOGIN GATE ====================
   if (authChecking) {
     return (
       <div className="min-h-screen bg-[#F2E4CA] flex items-center justify-center">
@@ -593,10 +622,8 @@ const csv = [headers.join(','), ...rows].join('\n');
     );
   }
 
-  // ==================== AUTHENTICATED ADMIN DASHBOARD ====================
   return (
     <div className="min-h-screen bg-[#F2E4CA] text-[#2C2324] flex flex-col lg:flex-row">
-      {/* Sidebar Navigation */}
       <aside className="lg:w-64 bg-[#21472E] text-[#F2E4CA] p-5 flex flex-col justify-between shrink-0">
         <div>
           <div className="flex items-center justify-between lg:block">
@@ -661,7 +688,6 @@ const csv = [headers.join(','), ...rows].join('\n');
         </div>
       </aside>
 
-      {/* Main Content Workspace */}
       <main className="flex-1 p-5 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
         {toast && (
           <div className="p-3.5 rounded-2xl bg-[#21472E] text-[#F2E4CA] text-xs font-semibold flex items-center justify-between shadow-md">
@@ -670,7 +696,6 @@ const csv = [headers.join(','), ...rows].join('\n');
           </div>
         )}
 
-        {/* ==================== SECTION 1: OVERVIEW ==================== */}
         {section === 'overview' && (
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
@@ -694,7 +719,6 @@ const csv = [headers.join(','), ...rows].join('\n');
               </button>
             </div>
 
-            {/* KPI Stat Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               {[
                 { label: 'Total Members', value: customers.length, accent: '#21472E' },
@@ -729,12 +753,10 @@ const csv = [headers.join(','), ...rows].join('\n');
               ))}
             </div>
 
-            {/* Permanent QR Code Card */}
             <PermanentQRGenerator customUrl={settings.permanent_qr_url} />
           </motion.div>
         )}
 
-        {/* ==================== SECTION 2: ALMOST THERE! ==================== */}
         {section === 'almost-there' && (
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
@@ -809,7 +831,6 @@ const csv = [headers.join(','), ...rows].join('\n');
           </motion.div>
         )}
 
-        {/* ==================== SECTION 3: PURCHASE SUBMISSIONS ==================== */}
         {section === 'submissions' && (
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
@@ -894,7 +915,6 @@ const csv = [headers.join(','), ...rows].join('\n');
           </motion.div>
         )}
 
-        {/* ==================== SECTION 4: CUSTOMER DATABASE ==================== */}
         {section === 'customers' && (
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
@@ -1012,7 +1032,6 @@ const csv = [headers.join(','), ...rows].join('\n');
           </motion.div>
         )}
 
-        {/* ==================== SECTION 5: LIVE CARD CUSTOMIZATION ==================== */}
         {section === 'customize' && (
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
@@ -1116,7 +1135,6 @@ const csv = [headers.join(','), ...rows].join('\n');
                 />
               </div>
 
-              {/* Brand Palette Swatches + Custom HEX */}
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold uppercase mb-1">Page BG</label>
@@ -1195,7 +1213,6 @@ const csv = [headers.join(','), ...rows].join('\n');
               </div>
             </div>
 
-            {/* Live Interactive Preview */}
             <div className="space-y-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-[#2C2324]/60">
                 Live Customer Card Preview (Permanent QR Unchanged)
@@ -1225,7 +1242,6 @@ const csv = [headers.join(','), ...rows].join('\n');
           </motion.div>
         )}
 
-        {/* ==================== SECTION 6: REWARD MANAGEMENT ==================== */}
         {section === 'rewards' && (
           <div className="grid lg:grid-cols-2 gap-6">
             <div className="bg-white/85 rounded-3xl p-6 border border-[#2C2324]/10 space-y-4">
@@ -1300,7 +1316,6 @@ const csv = [headers.join(','), ...rows].join('\n');
           </div>
         )}
 
-        {/* ==================== SECTION 7: ANALYTICS & CSV ==================== */}
         {section === 'analytics' && (
           <div className="space-y-5">
             <div className="flex items-center justify-between">
@@ -1360,7 +1375,6 @@ const csv = [headers.join(','), ...rows].join('\n');
           </div>
         )}
 
-        {/* ==================== SECTION 8: STAMP LEDGER & AUDIT LOG ==================== */}
         {section === 'audit' && (
           <div className="bg-white/85 rounded-3xl p-6 border border-[#2C2324]/10 space-y-4">
             <h1 className="font-serif-editorial text-3xl font-bold">Stamp Transaction Ledger</h1>
@@ -1394,7 +1408,6 @@ const csv = [headers.join(','), ...rows].join('\n');
         )}
       </main>
 
-      {/* ==================== EVIDENCE LIGHTBOX & OCR MODAL ==================== */}
       {selectedSub && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-[#F2E4CA] text-[#2C2324] max-w-2xl w-full rounded-3xl p-6 border border-[#2C2324]/15 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4">
@@ -1424,22 +1437,16 @@ const csv = [headers.join(','), ...rows].join('\n');
 
             <div className="grid grid-cols-2 gap-3 bg-white/80 p-4 rounded-2xl text-xs">
               <div>
-                <p className="text-[#2C2324]/60">AI Status</p>
-                <p className="font-bold uppercase">{selectedSub.ai_status}</p>
+                <p className="text-[#2C2324]/60">Platform</p>
+                <p className="font-bold uppercase">{selectedSub.purchase_platform}</p>
               </div>
               <div>
-                <p className="text-[#2C2324]/60">OCR Merchant</p>
-                <p className="font-bold">{selectedSub.ocr_merchant || '—'}</p>
+                <p className="text-[#2C2324]/60">Purchase Date</p>
+                <p className="font-bold">{selectedSub.purchase_date}</p>
               </div>
-              <div>
-                <p className="text-[#2C2324]/60">OCR Order / Receipt ID</p>
-                <p className="font-mono font-bold">{selectedSub.ocr_order_id || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#2C2324]/60">OCR Amount / Products</p>
-                <p className="font-bold">
-                  {selectedSub.ocr_amount || '—'} {selectedSub.ocr_products ? `(${selectedSub.ocr_products})` : ''}
-                </p>
+              <div className="col-span-2">
+                <p className="text-[#2C2324]/60">Member Notes</p>
+                <p className="font-bold">{selectedSub.notes || '—'}</p>
               </div>
             </div>
 
@@ -1448,7 +1455,7 @@ const csv = [headers.join(','), ...rows].join('\n');
                 type="text"
                 value={rejectionNote}
                 onChange={(e) => setRejectionNote(e.target.value)}
-                placeholder="Rejection reason (required if rejecting, e.g. Blurry receipt or non-macha.go order)"
+                placeholder="Rejection reason (required if rejecting)"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#2C2324]/15 text-xs"
               />
               <div className="grid grid-cols-2 gap-3">
@@ -1470,7 +1477,6 @@ const csv = [headers.join(','), ...rows].join('\n');
         </div>
       )}
 
-      {/* ==================== MANUAL STAMP ADJUSTMENT MODAL ==================== */}
       {adjustTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form
