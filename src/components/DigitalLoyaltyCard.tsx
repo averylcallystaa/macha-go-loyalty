@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Gift, Sparkles, CheckCircle2 } from 'lucide-react';
 import { AppSettings, CustomerProfile, LoyaltyCard } from '../types/loyalty';
@@ -13,6 +13,9 @@ interface Props {
   redeeming?: boolean;
   previewMode?: boolean;
 }
+
+const MASCOT_IMAGE_URL =
+  'https://rolcpipnnsgfafnlwidr.supabase.co/storage/v1/object/public/brand-assets/stamp-macha.go.png';
 
 const SAKURA_PETALS = [
   { id: 1, x: '12%', delay: 0, rotate: 25 },
@@ -32,8 +35,9 @@ export function DigitalLoyaltyCard({
   previewMode = false,
 }: Props) {
   const prefersReducedMotion = useReducedMotion();
+  const [mascotFailed, setMascotFailed] = useState(false);
+
   const target = Math.max(1, settings.stamp_target || 10);
-  const current = Math.min(card.current_stamps, target);
   const remaining = Math.max(0, target - card.current_stamps);
   const isUnlocked = card.current_stamps >= target;
   const progressPct = Math.min(100, Math.round((card.current_stamps / target) * 100));
@@ -147,7 +151,7 @@ export function DigitalLoyaltyCard({
             return (
               <div
                 key={idx}
-                className={`aspect-square rounded-2xl flex flex-col items-center justify-center relative border transition-colors ${
+                className={`aspect-square rounded-2xl flex flex-col items-center justify-center relative border transition-colors overflow-hidden ${
                   filled
                     ? 'border-transparent shadow-sm'
                     : isRewardSlot
@@ -174,11 +178,20 @@ export function DigitalLoyaltyCard({
                       damping: 22,
                       delay: previewMode ? 0 : idx * 0.03,
                     }}
-                    className="flex flex-col items-center justify-center text-[#21472E]"
+                    className="w-full h-full flex items-center justify-center p-1.5"
                   >
-                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 border-[#21472E]/75 flex items-center justify-center bg-[#F2E4CA]/25">
-                      <StampMotifIcon icon={settings.stamp_icon} className="w-5 h-5 text-[#21472E]" />
-                    </div>
+                    {!mascotFailed ? (
+                      <img
+                        src={MASCOT_IMAGE_URL}
+                        alt="macha.go mascot"
+                        onError={() => setMascotFailed(true)}
+                        className="w-full h-full object-contain drop-shadow-sm"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 border-[#21472E]/75 flex items-center justify-center bg-[#F2E4CA]/25">
+                        <StampMotifIcon icon={settings.stamp_icon} className="w-5 h-5 text-[#21472E]" />
+                      </div>
+                    )}
                   </motion.div>
                 ) : isRewardSlot ? (
                   <div className="flex flex-col items-center text-[#2C2324]/70">
